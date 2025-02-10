@@ -1,0 +1,570 @@
+# DataFusion Hub - Azure DevOps CI/CD Pipeline
+# Multi-Cloud Customer Intelligence Platform
+
+trigger:
+  branches:
+    include:
+    - main
+    - develop
+    - feature/*
+  paths:
+    include:
+    - Chapter03-DataFusion-Hub/*
+
+pr:
+  branches:
+    include:
+    - main
+    - develop
+
+variables:
+  solution: '**/*.sln'
+  buildPlatform: 'Any CPU'
+  buildConfiguration: 'Release'
+  projectName: 'datafusion-hub'
+  environment: 'production'
+  dockerRegistry: 'acrdatafusionhubprod.azurecr.io'
+
+stages:
+- stage: Build
+  displayName: 'Build and Test'
+  jobs:
+  - job: BuildAndTest
+    displayName: 'Build and Test Applications'
+    pool:
+      vmImage: 'ubuntu-latest'
+    
+    steps:
+    - task: UseDotNetVersion@0
+      displayName: 'Use .NET 6.x'
+      inputs:
+        version: '6.x'
+        includePreviewVersions: false
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Restore NuGet packages'
+      inputs:
+        command: 'restore'
+        projects: '$(solution)'
+        feedsToUse: 'select'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Build solution'
+      inputs:
+        command: 'build'
+        projects: '$(solution)'
+        arguments: '--configuration $(buildConfiguration) --no-restore'
+
+    - task: DotNetCoreCLI@2
+      displayName: 'Run unit tests'
+      inputs:
+        command: 'test'
+        projects: '**/*Tests/*.csproj'
+        arguments: '--configuration $(buildConfiguration) --no-build --collect:"XPlat Code Coverage"'
+        publishTestResults: true
+
+    - task: PublishCodeCoverageResults@1
+      displayName: 'Publish code coverage'
+      inputs:
+        codeCoverageTool: 'Cobertura'
+        summaryFileLocation: '$(Agent.TempDirectory)/**/coverage.cobertura.xml'
+
+    - task: PublishTestResults@2
+      displayName: 'Publish test results'
+      inputs:
+        testResultsFormat: 'VSTest'
+        testResultsFiles: '**/*.trx'
+        mergeTestResults: true
+        testRunTitle: 'DataFusion Hub Tests'
+
+- stage: Security
+  displayName: 'Security Scan'
+  dependsOn: Build
+  condition: succeeded()
+  jobs:
+  - job: SecurityScan
+    displayName: 'Security and Compliance Scan'
+    pool:
+      vmImage: 'ubuntu-latest'
+    
+    steps:
+    - task: SnykSecurityScan@1
+      displayName: 'Snyk Security Scan'
+      inputs:
+        serviceConnectionEndpoint: 'Snyk-Service-Connection'
+        testType: 'app'
+        monitorOnBuild: true
+        failOnIssues: false
+
+    - task: SonarQubePrepare@4
+      displayName: 'Prepare SonarQube Analysis'
+      inputs:
+        SonarQube: 'SonarQube-Service-Connection'
+        scannerMode: 'MSBuild'
+        projectKey: 'datafusion-hub'
+        projectName: 'DataFusion Hub'
+
+    - task: SonarQubeAnalyze@4
+      displayName: 'Run SonarQube Analysis'
+
+    - task: SonarQubePublish@4
+      displayName: 'Publish SonarQube Results'
+      inputs:
+        pollingTimeoutSec: '300'
+
+- stage: ContainerBuild
+  displayName: 'Build Containers'
+  dependsOn: Security
+  condition: succeeded()
+  jobs:
+  - job: BuildContainers
+    displayName: 'Build and Push Docker Images'
+    pool:
+      vmImage: 'ubuntu-latest'
+    
+    steps:
+    - task: Docker@2
+      displayName: 'Login to Azure Container Registry'
+      inputs:
+        command: 'login'
+        containerRegistry: 'Azure-Container-Registry'
+
+    - task: Docker@2
+      displayName: 'Build DataFusion Hub API'
+      inputs:
+        command: 'build'
+        repository: 'datafusion-hub-api'
+        dockerfile: '**/Dockerfile'
+        tags: |
+          $(Build.BuildId)
+          latest
+        arguments: '--build-arg BUILD_CONFIGURATION=$(buildConfiguration)'
+
+    - task: Docker@2
+      displayName: 'Build Customer Data Processor'
+      inputs:
+        command: 'build'
+        repository: 'customer-data-processor'
+        dockerfile: '**/Dockerfile'
+        tags: |
+          $(Build.BuildId)
+          latest
+
+    - task: Docker@2
+      displayName: 'Build Streaming Pipeline'
+      inputs:
+        command: 'build'
+        repository: 'streaming-pipeline'
+        dockerfile: '**/Dockerfile'
+        tags: |
+          $(Build.BuildId)
+          latest
+
+    - task: Docker@2
+      displayName: 'Build ML Model Service'
+      inputs:
+        command: 'build'
+        repository: 'ml-model-service'
+        dockerfile: '**/Dockerfile'
+        tags: |
+          $(Build.BuildId)
+          latest
+
+    - task: Docker@2
+      displayName: 'Push DataFusion Hub API'
+      inputs:
+        command: 'push'
+        repository: 'datafusion-hub-api'
+        tags: |
+          $(Build.BuildId)
+          latest
+
+    - task: Docker@2
+      displayName: 'Push Customer Data Processor'
+      inputs:
+        command: 'push'
+        repository: 'customer-data-processor'
+        tags: |
+          $(Build.BuildId)
+          latest
+
+    - task: Docker@2
+      displayName: 'Push Streaming Pipeline'
+      inputs:
+        command: 'push'
+        repository: 'streaming-pipeline'
+        tags: |
+          $(Build.BuildId)
+          latest
+
+    - task: Docker@2
+      displayName: 'Push ML Model Service'
+      inputs:
+        command: 'push'
+        repository: 'ml-model-service'
+        tags: |
+          $(Build.BuildId)
+          latest
+
+- stage: Infrastructure
+  displayName: 'Deploy Infrastructure'
+  dependsOn: ContainerBuild
+  condition: succeeded()
+  jobs:
+  - deployment: DeployInfrastructure
+    displayName: 'Deploy Azure Infrastructure'
+    environment: 'production'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: TerraformInstaller@0
+            displayName: 'Install Terraform'
+            inputs:
+              terraformVersion: 'latest'
+
+          - task: TerraformTaskV4@4
+            displayName: 'Terraform Init'
+            inputs:
+              provider: 'azurerm'
+              command: 'init'
+              backendServiceArm: 'Azure-Service-Connection'
+              backendAzureRmResourceGroupName: 'rg-terraform-state'
+              backendAzureRmStorageAccountName: 'stterraformstate'
+              backendAzureRmContainerName: 'tfstate'
+              backendAzureRmKey: 'datafusion-hub.terraform.tfstate'
+
+          - task: TerraformTaskV4@4
+            displayName: 'Terraform Plan'
+            inputs:
+              provider: 'azurerm'
+              command: 'plan'
+              environmentServiceNameAzureRM: 'Azure-Service-Connection'
+              commandOptions: '-var-file="production.tfvars"'
+
+          - task: TerraformTaskV4@4
+            displayName: 'Terraform Apply'
+            inputs:
+              provider: 'azurerm'
+              command: 'apply'
+              environmentServiceNameAzureRM: 'Azure-Service-Connection'
+              commandOptions: '-var-file="production.tfvars" -auto-approve'
+
+- stage: Deploy
+  displayName: 'Deploy Applications'
+  dependsOn: Infrastructure
+  condition: succeeded()
+  jobs:
+  - deployment: DeployToKubernetes
+    displayName: 'Deploy to Kubernetes'
+    environment: 'production'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: HelmInstaller@0
+            displayName: 'Install Helm'
+            inputs:
+              helmVersion: 'latest'
+
+          - task: HelmDeploy@0
+            displayName: 'Deploy DataFusion Hub API'
+            inputs:
+              connectionType: 'Azure Resource Manager'
+              azureSubscription: 'Azure-Service-Connection'
+              azureResourceGroup: 'rg-datafusion-hub-prod'
+              kubernetesCluster: 'aks-datafusion-hub-prod'
+              namespace: 'datafusion-hub'
+              command: 'upgrade'
+              chartType: 'FilePath'
+              chartPath: '**/datafusion-hub-api/'
+              releaseName: 'datafusion-hub-api'
+              valueFile: '**/values-production.yaml'
+              install: true
+
+          - task: HelmDeploy@0
+            displayName: 'Deploy Customer Data Processor'
+            inputs:
+              connectionType: 'Azure Resource Manager'
+              azureSubscription: 'Azure-Service-Connection'
+              azureResourceGroup: 'rg-datafusion-hub-prod'
+              kubernetesCluster: 'aks-datafusion-hub-prod'
+              namespace: 'datafusion-hub'
+              command: 'upgrade'
+              chartType: 'FilePath'
+              chartPath: '**/customer-data-processor/'
+              releaseName: 'customer-data-processor'
+              valueFile: '**/values-production.yaml'
+              install: true
+
+          - task: HelmDeploy@0
+            displayName: 'Deploy Streaming Pipeline'
+            inputs:
+              connectionType: 'Azure Resource Manager'
+              azureSubscription: 'Azure-Service-Connection'
+              azureResourceGroup: 'rg-datafusion-hub-prod'
+              kubernetesCluster: 'aks-datafusion-hub-prod'
+              namespace: 'datafusion-hub'
+              command: 'upgrade'
+              chartType: 'FilePath'
+              chartPath: '**/streaming-pipeline/'
+              releaseName: 'streaming-pipeline'
+              valueFile: '**/values-production.yaml'
+              install: true
+
+          - task: HelmDeploy@0
+            displayName: 'Deploy ML Model Service'
+            inputs:
+              connectionType: 'Azure Resource Manager'
+              azureSubscription: 'Azure-Service-Connection'
+              azureResourceGroup: 'rg-datafusion-hub-prod'
+              kubernetesCluster: 'aks-datafusion-hub-prod'
+              namespace: 'datafusion-hub'
+              command: 'upgrade'
+              chartType: 'FilePath'
+              chartPath: '**/ml-model-service/'
+              releaseName: 'ml-model-service'
+              valueFile: '**/values-production.yaml'
+              install: true
+
+- stage: DataPipeline
+  displayName: 'Deploy Data Pipelines'
+  dependsOn: Deploy
+  condition: succeeded()
+  jobs:
+  - deployment: DeployDataPipelines
+    displayName: 'Deploy Azure Data Factory Pipelines'
+    environment: 'production'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: AzureResourceManagerTemplateDeployment@3
+            displayName: 'Deploy Data Factory Pipelines'
+            inputs:
+              deploymentScope: 'Resource Group'
+              azureResourceManagerConnection: 'Azure-Service-Connection'
+              subscriptionId: '$(AZURE_SUBSCRIPTION_ID)'
+              action: 'Create Or Update Resource Group'
+              resourceGroupName: 'rg-datafusion-hub-prod'
+              location: 'East US'
+              templateLocation: 'Linked artifact'
+              csmFile: '**/data-factory-pipelines.json'
+              csmParametersFile: '**/data-factory-parameters.json'
+              overrideParameters: '-environment $(environment)'
+
+          - task: AzureCLI@2
+            displayName: 'Deploy Synapse Analytics'
+            inputs:
+              azureSubscription: 'Azure-Service-Connection'
+              scriptType: 'pscore'
+              scriptLocation: 'inlineScript'
+              inlineScript: |
+                # Deploy Synapse Analytics SQL scripts
+                $synapseWorkspace = "syn-datafusion-hub-prod"
+                $resourceGroup = "rg-datafusion-hub-prod"
+                
+                # Deploy database schema
+                az synapse sql-pool query --workspace-name $synapseWorkspace --sql-pool-name "sqlpool-prod" --file "**/database-schema.sql"
+                
+                # Deploy stored procedures
+                az synapse sql-pool query --workspace-name $synapseWorkspace --sql-pool-name "sqlpool-prod" --file "**/stored-procedures.sql"
+
+- stage: Monitoring
+  displayName: 'Setup Monitoring'
+  dependsOn: DataPipeline
+  condition: succeeded()
+  jobs:
+  - deployment: SetupMonitoring
+    displayName: 'Deploy Monitoring Stack'
+    environment: 'production'
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+          - task: HelmDeploy@0
+            displayName: 'Deploy Prometheus'
+            inputs:
+              connectionType: 'Azure Resource Manager'
+              azureSubscription: 'Azure-Service-Connection'
+              azureResourceGroup: 'rg-datafusion-hub-prod'
+              kubernetesCluster: 'aks-datafusion-hub-prod'
+              namespace: 'monitoring'
+              command: 'upgrade'
+              chartType: 'FilePath'
+              chartPath: '**/prometheus/'
+              releaseName: 'prometheus'
+              valueFile: '**/prometheus-values.yaml'
+              install: true
+
+          - task: HelmDeploy@0
+            displayName: 'Deploy Grafana'
+            inputs:
+              connectionType: 'Azure Resource Manager'
+              azureSubscription: 'Azure-Service-Connection'
+              azureResourceGroup: 'rg-datafusion-hub-prod'
+              kubernetesCluster: 'aks-datafusion-hub-prod'
+              namespace: 'monitoring'
+              command: 'upgrade'
+              chartType: 'FilePath'
+              chartPath: '**/grafana/'
+              releaseName: 'grafana'
+              valueFile: '**/grafana-values.yaml'
+              install: true
+
+          - task: HelmDeploy@0
+            displayName: 'Deploy AlertManager'
+            inputs:
+              connectionType: 'Azure Resource Manager'
+              azureSubscription: 'Azure-Service-Connection'
+              azureResourceGroup: 'rg-datafusion-hub-prod'
+              kubernetesCluster: 'aks-datafusion-hub-prod'
+              namespace: 'monitoring'
+              command: 'upgrade'
+              chartType: 'FilePath'
+              chartPath: '**/alertmanager/'
+              releaseName: 'alertmanager'
+              valueFile: '**/alertmanager-values.yaml'
+              install: true
+
+- stage: Test
+  displayName: 'Integration Testing'
+  dependsOn: Monitoring
+  condition: succeeded()
+  jobs:
+  - job: IntegrationTests
+    displayName: 'Run Integration Tests'
+    pool:
+      vmImage: 'ubuntu-latest'
+    
+    steps:
+    - task: DotNetCoreCLI@2
+      displayName: 'Run Integration Tests'
+      inputs:
+        command: 'test'
+        projects: '**/*IntegrationTests/*.csproj'
+        arguments: '--configuration $(buildConfiguration) --no-build'
+        publishTestResults: true
+
+    - task: Postman@4
+      displayName: 'API Integration Tests'
+      inputs:
+        collectionFileSource: 'inline'
+        collectionFileInline: |
+          {
+            "info": {
+              "name": "DataFusion Hub API Tests",
+              "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+            },
+            "item": [
+              {
+                "name": "Health Check",
+                "request": {
+                  "method": "GET",
+                  "url": "https://api.datafusion-hub.com/health"
+                }
+              }
+            ]
+          }
+        environmentFileSource: 'inline'
+        environmentFileInline: |
+          {
+            "name": "Production Environment",
+            "values": [
+              {
+                "key": "baseUrl",
+                "value": "https://api.datafusion-hub.com"
+              }
+            ]
+          }
+
+- stage: Validation
+  displayName: 'Production Validation'
+  dependsOn: Test
+  condition: succeeded()
+  jobs:
+  - job: ProductionValidation
+    displayName: 'Validate Production Deployment'
+    pool:
+      vmImage: 'ubuntu-latest'
+    
+    steps:
+    - task: AzureCLI@2
+      displayName: 'Validate Azure Resources'
+      inputs:
+        azureSubscription: 'Azure-Service-Connection'
+        scriptType: 'pscore'
+        scriptLocation: 'inlineScript'
+        inlineScript: |
+          # Validate all Azure resources are running
+          $resourceGroup = "rg-datafusion-hub-prod"
+          
+          # Check Data Factory
+          $adf = az datafactory factory show --name "adf-datafusion-hub-prod" --resource-group $resourceGroup
+          Write-Host "Data Factory Status: $($adf | ConvertFrom-Json).provisioningState"
+          
+          # Check Synapse Analytics
+          $synapse = az synapse workspace show --name "syn-datafusion-hub-prod" --resource-group $resourceGroup
+          Write-Host "Synapse Status: $($synapse | ConvertFrom-Json).provisioningState"
+          
+          # Check Event Hubs
+          $eventhubs = az eventhubs namespace show --name "evhns-datafusion-hub-prod" --resource-group $resourceGroup
+          Write-Host "Event Hubs Status: $($eventhubs | ConvertFrom-Json).provisioningState"
+
+    - task: PowerShell@2
+      displayName: 'Validate Kubernetes Deployment'
+      inputs:
+        targetType: 'inline'
+        script: |
+          # Validate Kubernetes deployments
+          kubectl get pods -n datafusion-hub
+          kubectl get services -n datafusion-hub
+          kubectl get deployments -n datafusion-hub
+
+    - task: PowerShell@2
+      displayName: 'Validate Monitoring'
+      inputs:
+        targetType: 'inline'
+        script: |
+          # Validate monitoring stack
+          kubectl get pods -n monitoring
+          kubectl get services -n monitoring
+
+- stage: Notification
+  displayName: 'Deployment Notification'
+  dependsOn: Validation
+  condition: succeeded()
+  jobs:
+  - job: SendNotification
+    displayName: 'Send Deployment Notification'
+    pool:
+      vmImage: 'ubuntu-latest'
+    
+    steps:
+    - task: PowerShell@2
+      displayName: 'Send Teams Notification'
+      inputs:
+        targetType: 'inline'
+        script: |
+          $webhookUrl = "$(TEAMS_WEBHOOK_URL)"
+          $body = @{
+              title = "DataFusion Hub Deployment Complete"
+              text = "Production deployment completed successfully for build $(Build.BuildId)"
+              themeColor = "00FF00"
+          } | ConvertTo-Json
+          
+          Invoke-RestMethod -Uri $webhookUrl -Method Post -Body $body -ContentType "application/json"
+
+    - task: PowerShell@2
+      displayName: 'Send Email Notification'
+      inputs:
+        targetType: 'inline'
+        script: |
+          # Send email notification to stakeholders
+          $smtpServer = "$(SMTP_SERVER)"
+          $from = "$(EMAIL_FROM)"
+          $to = "$(EMAIL_TO)"
+          $subject = "DataFusion Hub Production Deployment Complete"
+          $body = "Production deployment completed successfully for build $(Build.BuildId)"
+          
+          Send-MailMessage -SmtpServer $smtpServer -From $from -To $to -Subject $subject -Body $body

@@ -1,0 +1,211 @@
+# DataFusion Hub - Prometheus Configuration
+# Multi-Cloud Customer Intelligence Platform Monitoring
+
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    project: "datafusion-hub"
+    environment: "production"
+
+rule_files:
+  - "alerting-rules.yml"
+  - "recording-rules.yml"
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+          - alertmanager:9093
+
+scrape_configs:
+  # Prometheus itself
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # Azure Monitor metrics
+  - job_name: 'azure-monitor'
+    static_configs:
+      - targets: ['azure-monitor-exporter:9090']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+
+  # Azure Data Factory
+  - job_name: 'azure-data-factory'
+    static_configs:
+      - targets: ['adf-metrics-exporter:9090']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+    params:
+      resource_group: ['rg-datafusion-hub-prod']
+      factory_name: ['adf-datafusion-hub-prod']
+
+  # Azure Synapse Analytics
+  - job_name: 'azure-synapse'
+    static_configs:
+      - targets: ['synapse-metrics-exporter:9090']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+    params:
+      resource_group: ['rg-datafusion-hub-prod']
+      workspace_name: ['syn-datafusion-hub-prod']
+
+  # Azure Event Hubs
+  - job_name: 'azure-event-hubs'
+    static_configs:
+      - targets: ['eventhubs-metrics-exporter:9090']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+    params:
+      resource_group: ['rg-datafusion-hub-prod']
+      namespace: ['evhns-datafusion-hub-prod']
+
+  # Azure Storage (Data Lake)
+  - job_name: 'azure-storage'
+    static_configs:
+      - targets: ['storage-metrics-exporter:9090']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+    params:
+      resource_group: ['rg-datafusion-hub-prod']
+      storage_account: ['stdatalakedatafusionhubprod']
+
+  # Azure Machine Learning
+  - job_name: 'azure-ml'
+    static_configs:
+      - targets: ['ml-metrics-exporter:9090']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+    params:
+      resource_group: ['rg-datafusion-hub-prod']
+      workspace_name: ['mlw-datafusion-hub-prod']
+
+  # Kubernetes cluster
+  - job_name: 'kubernetes-apiservers'
+    kubernetes_sd_configs:
+      - role: endpoints
+    scheme: https
+    tls_config:
+      ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+      insecure_skip_verify: true
+    bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_namespace, __meta_kubernetes_service_name, __meta_kubernetes_endpoint_port_name]
+        action: keep
+        regex: default;kubernetes;https
+
+  - job_name: 'kubernetes-nodes'
+    kubernetes_sd_configs:
+      - role: node
+    scheme: https
+    tls_config:
+      ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+      insecure_skip_verify: true
+    bearer_token_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    relabel_configs:
+      - action: labelmap
+        regex: __meta_kubernetes_node_label_(.+)
+
+  - job_name: 'kubernetes-pods'
+    kubernetes_sd_configs:
+      - role: pod
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+        action: keep
+        regex: true
+      - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+        action: replace
+        target_label: __metrics_path__
+        regex: (.+)
+      - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+        action: replace
+        regex: ([^:]+)(?::\d+)?;(\d+)
+        replacement: $1:$2
+        target_label: __address__
+      - action: labelmap
+        regex: __meta_kubernetes_pod_label_(.+)
+      - source_labels: [__meta_kubernetes_namespace]
+        action: replace
+        target_label: kubernetes_namespace
+      - source_labels: [__meta_kubernetes_pod_name]
+        action: replace
+        target_label: kubernetes_pod_name
+
+  # Custom application metrics
+  - job_name: 'datafusion-hub-app'
+    static_configs:
+      - targets: ['datafusion-hub-app:8080']
+    metrics_path: '/metrics'
+    scrape_interval: 15s
+
+  # Customer data processing metrics
+  - job_name: 'customer-data-processor'
+    static_configs:
+      - targets: ['customer-data-processor:8080']
+    metrics_path: '/metrics'
+    scrape_interval: 15s
+
+  # Real-time streaming metrics
+  - job_name: 'streaming-pipeline'
+    static_configs:
+      - targets: ['streaming-pipeline:8080']
+    metrics_path: '/metrics'
+    scrape_interval: 15s
+
+  # ML model metrics
+  - job_name: 'ml-models'
+    static_configs:
+      - targets: ['ml-model-service:8080']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+
+  # Data quality metrics
+  - job_name: 'data-quality'
+    static_configs:
+      - targets: ['data-quality-service:8080']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+
+  # API Gateway metrics
+  - job_name: 'api-gateway'
+    static_configs:
+      - targets: ['api-gateway:8080']
+    metrics_path: '/metrics'
+    scrape_interval: 15s
+
+  # Database metrics
+  - job_name: 'database-metrics'
+    static_configs:
+      - targets: ['database-exporter:9090']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+
+  # Network metrics
+  - job_name: 'network-metrics'
+    static_configs:
+      - targets: ['network-exporter:9090']
+    metrics_path: '/metrics'
+    scrape_interval: 30s
+
+  # Security metrics
+  - job_name: 'security-metrics'
+    static_configs:
+      - targets: ['security-exporter:9090']
+    metrics_path: '/metrics'
+    scrape_interval: 60s
+
+# Remote write configuration for long-term storage
+remote_write:
+  - url: "https://prometheus-remote-write.azure.com/api/v1/write"
+    remote_timeout: 30s
+    write_relabel_configs:
+      - source_labels: [__name__]
+        regex: '.*'
+        action: keep
+
+# Remote read configuration
+remote_read:
+  - url: "https://prometheus-remote-read.azure.com/api/v1/read"
+    remote_timeout: 30s
+    read_recent: true

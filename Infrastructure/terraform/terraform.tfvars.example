@@ -1,0 +1,70 @@
+# =====================================================
+# Customer Data Integration Platform (CDIP)
+# Terraform Variables Example File
+# Copy this file to terraform.tfvars and customize
+# =====================================================
+
+# Environment Configuration
+environment = "prod"
+location    = "East US"
+project_name = "datafusion-hub"
+
+# Sizing Configuration
+customer_count        = 10000000
+daily_data_volume_tb = 1
+
+# SQL Configuration
+sql_admin_username = "sqladmin"
+sql_admin_password = "YourSecurePassword123!"
+
+# Synapse Configuration
+synapse_sql_pool_sku    = "DW100c"
+synapse_spark_node_size = "Medium"
+
+# Event Hub Configuration
+eventhub_sku      = "Standard"
+eventhub_capacity = 2
+
+# Storage Configuration
+storage_account_replication = "ZRS"
+
+# AKS Configuration
+aks_node_count = 3
+aks_vm_size    = "Standard_D8s_v3"
+
+# Container Registry Configuration
+acr_sku = "Premium"
+
+# Key Vault Configuration
+key_vault_sku = "standard"
+
+# Network Configuration
+vnet_address_space              = ["10.0.0.0/16"]
+data_subnet_address_prefix      = "10.0.1.0/24"
+compute_subnet_address_prefix   = "10.0.2.0/24"
+
+# Monitoring Configuration
+log_retention_days  = 30
+notification_emails = ["admin@company.com", "dataeng@company.com"]
+
+# Feature Flags
+enable_private_endpoints = false
+enable_purview          = true
+enable_ml_workspace     = true
+enable_aks              = true
+
+# Cost Management
+monthly_budget_limit = 5000
+
+# Development Configuration
+deploy_sample_data = false
+
+# Tagging
+tags = {
+  Project     = "Customer Data Integration Platform"
+  Owner       = "Data Engineering Team"
+  CostCenter  = "IT-DataPlatform"
+  Environment = "prod"
+  Department  = "IT"
+  Application = "DataFusionHub"
+}

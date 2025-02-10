@@ -1,0 +1,158 @@
+<?xml version="1.0"?>
+<DTS:Executable xmlns:DTS="www.microsoft.com/SqlServer/Dts" 
+  DTS:ExecutableType="Microsoft.Package" 
+  DTS:VersionBuild="0" 
+  DTS:VersionGUID="{12345678-1234-1234-1234-123456789012}" 
+  DTS:CreationDate="2024-01-01T00:00:00" 
+  DTS:CreationName="Microsoft.Package" 
+  DTS:CreatorComputerName="ETL-SERVER" 
+  DTS:CreatorName="ETL-Developer" 
+  DTS:DTSID="{87654321-4321-4321-4321-210987654321}" 
+  DTS:ObjectName="CustomerDataIntegration" 
+  DTS:PackageType="5" 
+  DTS:VersionMajor="1" 
+  DTS:VersionMinor="0">
+  <DTS:ConnectionManagers>
+    <DTS:ConnectionManager 
+      DTS:ConnectionString="Data Source=ETL-SERVER;Initial Catalog=CustomerData;Integrated Security=SSPI;Application Name=CustomerDataIntegration;" 
+      DTS:CreationName="OLEDB" 
+      DTS:DTSID="{11111111-1111-1111-1111-111111111111}" 
+      DTS:ObjectName="CustomerDB">
+      <DTS:ObjectData>
+        <DTS:ConnectionManager 
+          DTS:ConnectionString="Data Source=ETL-SERVER;Initial Catalog=CustomerData;Integrated Security=SSPI;Application Name=CustomerDataIntegration;" />
+      </DTS:ObjectData>
+    </DTS:ConnectionManager>
+    <DTS:ConnectionManager 
+      DTS:ConnectionString="Data Source=BDC-CLUSTER;Initial Catalog=Staging;Integrated Security=SSPI;Application Name=CustomerDataIntegration;" 
+      DTS:CreationName="OLEDB" 
+      DTS:DTSID="{22222222-2222-2222-2222-222222222222}" 
+      DTS:ObjectName="BigDataCluster">
+      <DTS:ObjectData>
+        <DTS:ConnectionManager 
+          DTS:ConnectionString="Data Source=BDC-CLUSTER;Initial Catalog=Staging;Integrated Security=SSPI;Application Name=CustomerDataIntegration;" />
+      </DTS:ObjectData>
+    </DTS:ConnectionManager>
+  </DTS:ConnectionManagers>
+  <DTS:Variables>
+    <DTS:Variable 
+      DTS:DataType="8" 
+      DTS:DTSID="{33333333-3333-3333-3333-333333333333}" 
+      DTS:ObjectName="BatchID" 
+      DTS:Value="0">
+      <DTS:VariableValue DTS:DataType="8">0</DTS:VariableValue>
+    </DTS:Variable>
+    <DTS:Variable 
+      DTS:DataType="8" 
+      DTS:DTSID="{44444444-4444-4444-4444-444444444444}" 
+      DTS:ObjectName="ProcessedRecords" 
+      DTS:Value="0">
+      <DTS:VariableValue DTS:DataType="8">0</DTS:VariableValue>
+    </DTS:Variable>
+    <DTS:Variable 
+      DTS:DataType="8" 
+      DTS:DTSID="{55555555-5555-5555-5555-555555555555}" 
+      DTS:ObjectName="ErrorRecords" 
+      DTS:Value="0">
+      <DTS:VariableValue DTS:DataType="8">0</DTS:VariableValue>
+    </DTS:Variable>
+  </DTS:Variables>
+  <DTS:Tasks>
+    <DTS:Sequence 
+      DTS:CreationName="Microsoft.Sequence" 
+      DTS:Description="Main sequence for customer data integration" 
+      DTS:DTSID="{66666666-6666-6666-6666-666666666666}" 
+      DTS:ObjectName="Main Sequence">
+      <DTS:Variables>
+        <DTS:Variable 
+          DTS:DataType="8" 
+          DTS:DTSID="{77777777-7777-7777-7777-777777777777}" 
+          DTS:ObjectName="StartTime" 
+          DTS:Value="0">
+          <DTS:VariableValue DTS:DataType="8">0</DTS:VariableValue>
+        </DTS:Variable>
+      </DTS:Variables>
+      <DTS:Tasks>
+        <DTS:ExecuteSQL 
+          DTS:CreationName="Microsoft.ExecuteSQLTask" 
+          DTS:Description="Initialize batch processing" 
+          DTS:DTSID="{88888888-8888-8888-8888-888888888888}" 
+          DTS:ObjectName="Initialize Batch">
+          <DTS:ObjectData>
+            <SQLTask:SqlTaskData 
+              SQLTask:Connection="{11111111-1111-1111-1111-111111111111}" 
+              SQLTask:SqlStatementSource="INSERT INTO dbo.BatchLog (BatchID, StartTime, Status) VALUES (@BatchID, GETDATE(), 'Started')" 
+              SQLTask:ResultType="ResultSetType_None" 
+              xmlns:SQLTask="www.microsoft.com/sqlserver/dts/tasks/sqltask" />
+          </DTS:ObjectData>
+        </DTS:ExecuteSQL>
+        <DTS:Dataflow 
+          DTS:CreationName="Microsoft.Pipeline" 
+          DTS:Description="Extract and transform customer data" 
+          DTS:DTSID="{99999999-9999-9999-9999-999999999999}" 
+          DTS:ObjectName="Customer Data Flow">
+          <DTS:ObjectData>
+            <pipeline 
+              version="1" 
+              name="Customer Data Flow">
+              <components>
+                <component 
+                  name="Customer Source" 
+                  componentClassID="{E9A3C8C8-4C8C-4C8C-4C8C-4C8C4C8C4C8C}" 
+                  description="Extract customer data from Big Data Cluster">
+                  <properties>
+                    <property 
+                      name="ConnectionString" 
+                      value="Data Source=BDC-CLUSTER;Initial Catalog=Staging;Integrated Security=SSPI;" />
+                    <property 
+                      name="SQLCommand" 
+                      value="SELECT FirstName, LastName, EmailAddress FROM dbo.UnknownPeople" />
+                  </properties>
+                </component>
+                <component 
+                  name="Data Quality Check" 
+                  componentClassID="{F1A3C8C8-4C8C-4C8C-4C8C-4C8C4C8C4C8C}" 
+                  description="Validate data quality">
+                  <properties>
+                    <property 
+                      name="EmailValidation" 
+                      value="True" />
+                    <property 
+                      name="DuplicateCheck" 
+                      value="True" />
+                  </properties>
+                </component>
+                <component 
+                  name="Customer Destination" 
+                  componentClassID="{G1A3C8C8-4C8C-4C8C-4C8C-4C8C4C8C4C8C}" 
+                  description="Load validated customer data">
+                  <properties>
+                    <property 
+                      name="ConnectionString" 
+                      value="Data Source=ETL-SERVER;Initial Catalog=CustomerData;Integrated Security=SSPI;" />
+                    <property 
+                      name="TableName" 
+                      value="dbo.Customers" />
+                  </properties>
+                </component>
+              </components>
+            </pipeline>
+          </DTS:ObjectData>
+        </DTS:Dataflow>
+        <DTS:ExecuteSQL 
+          DTS:CreationName="Microsoft.ExecuteSQLTask" 
+          DTS:Description="Update batch completion" 
+          DTS:DTSID="{AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA}" 
+          DTS:ObjectName="Complete Batch">
+          <DTS:ObjectData>
+            <SQLTask:SqlTaskData 
+              SQLTask:Connection="{11111111-1111-1111-1111-111111111111}" 
+              SQLTask:SqlStatementSource="UPDATE dbo.BatchLog SET EndTime = GETDATE(), Status = 'Completed', ProcessedRecords = @ProcessedRecords, ErrorRecords = @ErrorRecords WHERE BatchID = @BatchID" 
+              SQLTask:ResultType="ResultSetType_None" 
+              xmlns:SQLTask="www.microsoft.com/sqlserver/dts/tasks/sqltask" />
+          </DTS:ObjectData>
+        </DTS:ExecuteSQL>
+      </DTS:Tasks>
+    </DTS:Sequence>
+  </DTS:Tasks>
+</DTS:Executable> 
